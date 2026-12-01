@@ -239,16 +239,18 @@ Die Quelle muss bereits in einem separaten Worktree ausgecheckt sein und darf ke
 
 Konflikte bleiben im Quell-Worktree stehen, der Rebase-Zustand bleibt erhalten; sieh dir ihn dort an und setze ausdrücklich fort oder brich ab, bevor du es erneut versuchst. Fehlgeschlagene Checks lassen den rebasten Quell-Branch bestehen und bringen das Ziel nicht voran. Quell-Branches mit Merge-Commits erfordern eine manuelle Prüfung. Ein Ziel, das über das Versuchslimit hinaus in Bewegung bleibt, ein Ziel, das den Branch gewechselt hat, eine laufende Operation oder eine unsichere Überlappung beenden die Integration. Es gibt kein automatisches Stash, kein Force-Update und keine automatische Konfliktlösung. Branches und Worktrees werden nur mit `--done` (oder `isolate --done`) entfernt, nur bei einem von `isolate` angelegten Worktree und nur, wenn sein Branch gemergt und der Worktree sauber ist; ignorierte Dateien darin (Caches, Build-Ausgaben) verschwinden mit. Nur kooperierende Prozesse teilen sich die Queue; gewöhnliche Git-Prozesse brauchen weiterhin Abstimmung.
 
-## Plattformstatus
+## Plattformen und Agenten
 
-| Plattform | CLI-Unterstützung | Nachweis für diesen Kandidaten |
-|---|---|---|
-| Linux | Unterstützt (Python ≥3.8, Git, POSIX-flock/Signale) | Die komplette Suite läuft auf dem Linux-Kernel/ext4 von WSL; ein separater nativer Linux-Host ist **nicht getestet**. Linux-CI ist konfiguriert, aber noch nicht remote gelaufen. |
-| WSL | Unterstützt mit Linux-Git/-Python; Queue-Zustand auf der lokalen Linux-Platte | Lokal auf WSL2 getestet. Stress-Fixtures auf ext4; Quellen auf einem Windows-Mount. Mische keine Windows-Git-Schreiber mit der WSL-Queue. |
-| macOS | POSIX-CLI unterstützt; auf `/proc` basierende Diagnose der Lock-Öffner ist eingeschränkt | **Lokal nicht getestet.** Portable Regressions-/Guard-/Packaging-CI ist konfiguriert. |
-| Natives Windows | Nicht unterstützt: fcntl/flock und POSIX-Signal-Timer sind erforderlich | **Nicht getestet**; nutze WSL. Ein Windows-Git-Prozess nimmt nicht am WSL-Lock teil. |
+| Plattform | Claude Code | Codex | OpenCode |
+|---|---|---|---|
+| Linux | 🟡 CLI-Suite in der CI grün (Ubuntu, Python 3.8 / 3.13); die CLI hängt nicht vom Agenten ab | 🟡 ebenso | 🟡 ebenso |
+| WSL2 | ✅ seit 2026-10 täglich im Einsatz (Commits, Guard-Hook aus dem Plugin) | ✅ 2026-11: eine Codex-Sitzung hat mit `commit -n` / `commit` committet | ✅ 2026-10 und 2026-11: OpenCode-Sitzungen haben mit `wombat-gate commit` committet |
+| macOS | 🟡 CLI-Suite in der CI grün (macOS, Python 3.13); kein echter Mac | 🟡 ebenso | 🟡 ebenso |
+| Natives Windows | ❌ benötigt fcntl/flock und POSIX-Signale; nutze WSL2 | ❌ | ❌ |
 
-Alle Plattformen benötigen Git mit Worktree-Unterstützung und `merge/rebase --no-autostash` für `integrate` (lokale Validierung: Git 2.43.0). Es wird nicht behauptet, dass auf jeder Plattform unabhängig getestet wurde.
+✅ getestet (Nachweis) · 🟡 abgeleitet (Begründung) · ❌ nicht unterstützt · ❔ nicht getestet. „CI“ bedeutet ein GitHub-Runner, kein echtes Gerät dieser Art.
+
+Alle Zeilen benötigen Git mit Worktree-Unterstützung und `merge/rebase --no-autostash` (lokal mit Git 2.43.0 geprüft). Ein Windows-Git-Prozess nimmt nicht am WSL-Lock teil: mische keine Windows-Git-Schreiber mit der WSL-Queue.
 
 ## Claude Code, Codex und OpenCode Go
 

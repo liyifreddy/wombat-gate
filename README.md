@@ -231,16 +231,18 @@ The source must already be checked out in a separate worktree and have no tracke
 
 Conflicts stop in the source worktree with the rebase state preserved; inspect it there and explicitly continue or abort before retrying. Failed checks leave the rebased source branch available and do not advance the target. Source branches containing merge commits require manual review. A target that keeps moving past the attempt limit, a target that switched branch, an in-progress operation or unsafe overlap stops integration. There is no automatic stash, force update or conflict resolution. Branches and worktrees are removed only by `--done` (or `isolate --done`), only for a worktree made by `isolate`, and only when its branch is merged and the worktree is clean; ignored files inside it (caches, build output) go with it. Only cooperating processes share the queue; ordinary Git processes still need coordination.
 
-## Platform status
+## Platforms and agents
 
-| Platform | CLI support | This candidate's evidence |
-|---|---|---|
-| Linux | Supported (Python ≥3.8, Git, POSIX flock/signals) | Full suite runs on WSL's Linux kernel/ext4; separate native Linux host **not tested**. Linux CI configured, not yet run remotely. |
-| WSL | Supported with Linux Git/Python; queue state on Linux local disk | Locally tested on WSL2. Stress fixtures on ext4; source on a Windows mount. Do not mix Windows Git writers with the WSL queue. |
-| macOS | POSIX CLI supported; `/proc`-based lock opener diagnostics are limited | **Not tested locally**. Portable regression/guard/packaging CI configured. |
-| Native Windows | Unsupported: fcntl/flock and POSIX signal timers required | **Not tested**; use WSL. A Windows Git process does not join the WSL lock. |
+| Platform | Claude Code | Codex | OpenCode |
+|---|---|---|---|
+| Linux | 🟡 CLI suite green on CI (Ubuntu, Python 3.8 / 3.13); the CLI does not depend on the agent | 🟡 same | 🟡 same |
+| WSL2 | ✅ daily use since 2026-10 (commits, guard hook from the plugin) | ✅ 2026-11: a Codex session previewed and made a commit with `commit -n` / `commit` | ✅ 2026-10 and 2026-11: OpenCode sessions committed with `wombat-gate commit` |
+| macOS | 🟡 CLI suite green on CI (macOS, Python 3.13); no real Mac | 🟡 same | 🟡 same |
+| Windows (native) | ❌ needs fcntl/flock and POSIX signals; use WSL2 | ❌ | ❌ |
 
-All platforms require Git with worktree and `merge/rebase --no-autostash` support for `integrate` (local validation: Git 2.43.0). No claim of independent testing on every platform is implied.
+✅ tested (evidence) · 🟡 inferred (reason) · ❌ unsupported · ❔ not tested. “CI” means a GitHub-hosted runner, not a real machine of that kind.
+
+All rows need Git with worktree and `merge/rebase --no-autostash` (validated locally with Git 2.43.0). A Windows Git process does not join the WSL lock: do not mix Windows Git writers with the WSL queue.
 
 ## Claude Code, Codex and OpenCode Go
 

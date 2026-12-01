@@ -186,16 +186,18 @@ wombat-gate integrate    --as agent-7   --check 'python3 tests/run_all.py' --don
 
 冲突停在源 worktree，保留 rebase 状态，到那里检查后明确继续或中止再重试。检查失败保留已 rebase 的源分支，目标不前进。源分支有合并提交时交人工审；目标一直在动超过次数上限、目标换了分支、已有进行中操作、路径重叠也会停。不自动 stash、强改分支或解冲突。只有 `--done`（或 `isolate --done`）会删分支和 worktree，而且只删 `isolate` 开的、分支已并进、worktree 干净的；里面被 git 忽略的文件（缓存、构建产物）跟着一起删。普通 git 进程不共用队列，仍须协调。
 
-## 平台支持
+## 平台与 agent
 
-| 平台 | CLI 能否使用 | 本候选版证据 |
-|---|---|---|
-| Linux | 支持：Python ≥3.8、Git、POSIX flock / 信号 | 全套自测在 WSL 的 Linux 内核 / ext4 跑；独立原生 Linux 主机**没测**。已配 Linux CI，尚未远端运行。 |
-| WSL | 支持，使用 Linux Git / Python，队列放 Linux 本地盘 | 本机 WSL2 实测，压力测试夹具在 ext4，源码在 Windows 挂载盘。不要混用 Windows Git 写入同一仓库。 |
-| macOS | 支持 POSIX CLI；依赖 `/proc` 的锁持有者诊断有限 | 本机**没测**；已配可移植回归 / 守卫 / 打包 CI。 |
-| Windows 原生 | 不支持：需要 fcntl/flock、POSIX 信号定时器 | **没测**；使用 WSL。Windows Git 不加入 WSL 的锁。 |
+| 平台 | Claude Code | Codex | OpenCode |
+|---|---|---|---|
+| Linux | 🟡 CI（Ubuntu，Python 3.8 / 3.13）全套自测绿；CLI 不依赖 agent | 🟡 同左 | 🟡 同左 |
+| WSL2 | ✅ 2026-10 起天天用（提交、plugin 带的守卫 hook） | ✅ 2026-11：Codex 会话用 `commit -n` 预演再 `commit` 提交 | ✅ 2026-10、2026-11：OpenCode 会话用 `wombat-gate commit` 提交 |
+| macOS | 🟡 CI（macOS，Python 3.13）全套自测绿；没在真 Mac 上测 | 🟡 同左 | 🟡 同左 |
+| Windows 原生 | ❌ 要 fcntl/flock 和 POSIX 信号；请用 WSL2 | ❌ | ❌ |
 
-`integrate` 还要求 Git 支持 worktree 与 `merge/rebase --no-autostash`（本机验证 Git 2.43.0）。平台支持与独立实测结果分开列。
+✅ 实测（附证据）· 🟡 推断（附理由）· ❌ 不支持 · ❔ 没测。「CI」指 GitHub 托管的运行机，不是一台真的该平台机器。
+
+各平台都要 Git 支持 worktree 和 `merge/rebase --no-autostash`（本机核过 Git 2.43.0）。Windows 侧的 Git 不加入 WSL 的锁：不要和 WSL 队列混着写同一个仓。
 
 ## Claude Code、Codex、OpenCode Go 接法
 
