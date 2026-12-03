@@ -243,7 +243,7 @@ Konflikte bleiben im Quell-Worktree stehen, der Rebase-Zustand bleibt erhalten; 
 
 | Plattform | Claude Code | Codex | OpenCode |
 |---|---|---|---|
-| Linux | 🟡 CLI-Suite in der CI grün (Ubuntu, Python 3.8 / 3.13); die CLI hängt nicht vom Agenten ab | 🟡 ebenso | 🟡 ebenso |
+| Linux | ✅ nativer Ubuntu-24.04-Host (2026-12, Python 3.12, git 2.43): `isolate` → Commit → `integrate --check --done`, zwei gleichzeitige Commits eingereiht; CLI-Suite in der CI grün (Ubuntu, Python 3.8 / 3.13); die CLI hängt nicht vom Agenten ab | 🟡 ebenso | 🟡 ebenso |
 | WSL2 | ✅ seit 2026-10 täglich im Einsatz (Commits, Guard-Hook aus dem Plugin) | ✅ 2026-11: eine Codex-Sitzung hat mit `commit -n` / `commit` committet | ✅ 2026-10 und 2026-11: OpenCode-Sitzungen haben mit `wombat-gate commit` committet |
 | macOS | 🟡 CLI-Suite in der CI grün (macOS, Python 3.13); kein echter Mac | 🟡 ebenso | 🟡 ebenso |
 | Natives Windows | ❌ benötigt fcntl/flock und POSIX-Signale; nutze WSL2 | ❌ | ❌ |

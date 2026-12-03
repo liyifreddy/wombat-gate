@@ -235,7 +235,7 @@ Conflicts stop in the source worktree with the rebase state preserved; inspect i
 
 | Platform | Claude Code | Codex | OpenCode |
 |---|---|---|---|
-| Linux | 🟡 CLI suite green on CI (Ubuntu, Python 3.8 / 3.13); the CLI does not depend on the agent | 🟡 same | 🟡 same |
+| Linux | ✅ native Ubuntu 24.04 host (2026-12, Python 3.12, git 2.43): `isolate` → commit → `integrate --check --done`, two concurrent commits queued; CLI suite green on CI (Ubuntu, Python 3.8 / 3.13); the CLI does not depend on the agent | 🟡 same | 🟡 same |
 | WSL2 | ✅ daily use since 2026-10 (commits, guard hook from the plugin) | ✅ 2026-11: a Codex session previewed and made a commit with `commit -n` / `commit` | ✅ 2026-10 and 2026-11: OpenCode sessions committed with `wombat-gate commit` |
 | macOS | 🟡 CLI suite green on CI (macOS, Python 3.13); no real Mac | 🟡 same | 🟡 same |
 | Windows (native) | ❌ needs fcntl/flock and POSIX signals; use WSL2 | ❌ | ❌ |

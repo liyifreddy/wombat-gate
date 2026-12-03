@@ -190,7 +190,7 @@ wombat-gate integrate    --as agent-7   --check 'python3 tests/run_all.py' --don
 
 | 平台 | Claude Code | Codex | OpenCode |
 |---|---|---|---|
-| Linux | 🟡 CI（Ubuntu，Python 3.8 / 3.13）全套自测绿；CLI 不依赖 agent | 🟡 同左 | 🟡 同左 |
+| Linux | ✅ 原生 Ubuntu 24.04 主机实测（2026-12，Python 3.12，git 2.43）：`isolate` → 提交 → `integrate --check --done`，两个并发提交排队都成；CI（Ubuntu，Python 3.8 / 3.13）全套自测绿；CLI 不依赖 agent | 🟡 同左 | 🟡 同左 |
 | WSL2 | ✅ 2026-10 起天天用（提交、plugin 带的守卫 hook） | ✅ 2026-11：Codex 会话用 `commit -n` 预演再 `commit` 提交 | ✅ 2026-10、2026-11：OpenCode 会话用 `wombat-gate commit` 提交 |
 | macOS | 🟡 CI（macOS，Python 3.13）全套自测绿；没在真 Mac 上测 | 🟡 同左 | 🟡 同左 |
 | Windows 原生 | ❌ 要 fcntl/flock 和 POSIX 信号；请用 WSL2 | ❌ | ❌ |
