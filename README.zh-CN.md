@@ -8,10 +8,12 @@
 
 🌐 [English](https://github.com/liyifreddy/wombat-gate/blob/main/README.md) · [Deutsch](https://github.com/liyifreddy/wombat-gate/blob/main/README.de.md) · **中文**
 
+[![PyPI](https://img.shields.io/pypi/v/wombat-gate)](https://pypi.org/project/wombat-gate/)
+
 ## 🚀 快速上手
 
 ```sh
-pipx install git+https://github.com/liyifreddy/wombat-gate
+pipx install wombat-gate
 
 wombat-gate commit -m "修 parser" -- src/parser   # 只提交这些路径，排队轮流来
 wombat-gate run -- git push                       # 推送
@@ -150,8 +152,8 @@ python3 selftest_isolate.py                   # 0.9：占路径、隔离区、in
 
 ## 📍 版本
 
-- 0.9.1 候选：空路径、点名的大目录一律拒绝，外仓路径的报错说明它属于哪个仓。
-- 0.9.0 候选：`claim` / `release` / `claims` 占路径，`isolate` 隔离区配 `integrate --done`，`integrate` 在 rebase 和检查期间不再占着队列锁。
+- 0.9.1：空路径、点名的大目录一律拒绝，外仓路径的报错说明它属于哪个仓。
+- 0.9.0：`claim` / `release` / `claims` 占路径，`isolate` 隔离区配 `integrate --done`，`integrate` 在 rebase 和检查期间不再占着队列锁。
 - 0.8.0：已暂存删除 / 改名、文件数核对、带检查的 worktree 合回和发布校验。详见 [CHANGELOG](CHANGELOG.md)。
 
 - 0.7.0：自己留下的 `index.lock` 自己收；`doctor`；耗时 p50 / p95。

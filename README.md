@@ -10,10 +10,12 @@ repository: they wait their turn, and each commits only its own files.
 
 🌐 **English** · [Deutsch](https://github.com/liyifreddy/wombat-gate/blob/main/README.de.md) · [中文](https://github.com/liyifreddy/wombat-gate/blob/main/README.zh-CN.md)
 
+[![PyPI](https://img.shields.io/pypi/v/wombat-gate)](https://pypi.org/project/wombat-gate/)
+
 ## 🚀 Quick start
 
 ```sh
-pipx install git+https://github.com/liyifreddy/wombat-gate
+pipx install wombat-gate
 
 wombat-gate commit -m "fix parser" -- src/parser   # commit only these paths, in turn
 wombat-gate run -- git push                        # push
@@ -191,8 +193,8 @@ Every fast commit is compared with what plain `git commit` does on a copy of the
 
 ## 📍 Status
 
-- 0.9.1 candidate — refuses empty paths and large named directories, and says which repository an outside path belongs to.
-- 0.9.0 candidate — `claim` / `release` / `claims`, `isolate` worktrees with `integrate --done`, and `integrate` no longer holds the queue during rebase and checks.
+- 0.9.1 — refuses empty paths and large named directories, and says which repository an outside path belongs to.
+- 0.9.0 — `claim` / `release` / `claims`, `isolate` worktrees with `integrate --done`, and `integrate` no longer holds the queue during rebase and checks.
 - 0.8.0 — staged deletion/rename support, reviewed file counts, checked worktree integration and release checks. See [CHANGELOG](CHANGELOG.md).
 
 - 0.7.0 — cleans up its own stale `index.lock`; `doctor`; timing p50 / p95.

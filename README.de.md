@@ -10,10 +10,12 @@ Git-Repository teilen: Sie warten, bis sie dran sind, und jeder committet nur se
 
 🌐 [English](https://github.com/liyifreddy/wombat-gate/blob/main/README.md) · **Deutsch** · [中文](https://github.com/liyifreddy/wombat-gate/blob/main/README.zh-CN.md)
 
+[![PyPI](https://img.shields.io/pypi/v/wombat-gate)](https://pypi.org/project/wombat-gate/)
+
 ## 🚀 Schnellstart
 
 ```sh
-pipx install git+https://github.com/liyifreddy/wombat-gate
+pipx install wombat-gate
 
 wombat-gate commit -m "fix parser" -- src/parser   # commit only these paths, in turn
 wombat-gate run -- git push                        # push
@@ -199,8 +201,8 @@ Jeder schnelle Commit wird mit dem verglichen, was ein normales `git commit` auf
 
 ## 📍 Status
 
-- 0.9.1 Kandidat – lehnt leere Pfade und große benannte Verzeichnisse ab und sagt, zu welchem Repository ein Pfad außerhalb gehört.
-- 0.9.0 Kandidat – `claim` / `release` / `claims`, `isolate`-Worktrees mit `integrate --done`, und `integrate` hält die Queue beim Rebase und bei den Checks nicht mehr.
+- 0.9.1 – lehnt leere Pfade und große benannte Verzeichnisse ab und sagt, zu welchem Repository ein Pfad außerhalb gehört.
+- 0.9.0 – `claim` / `release` / `claims`, `isolate`-Worktrees mit `integrate --done`, und `integrate` hält die Queue beim Rebase und bei den Checks nicht mehr.
 - 0.8.0 – Unterstützung für gestagte Löschungen/Renames, geprüfte Dateianzahlen sowie geprüfte Worktree-Integration und Release-Checks. Siehe [CHANGELOG](CHANGELOG.md).
 
 - 0.7.0 – räumt sein eigenes veraltetes `index.lock` auf; `doctor`; Timing p50 / p95.
