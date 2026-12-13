@@ -163,6 +163,15 @@ python3 selftest_isolate.py                   # 0.9：占路径、隔离区、in
 
 退出码、全部设置、每一条会被拒的命令见 [REFERENCE.md](REFERENCE.md)（英文）；设计思路见 [DESIGN.md](DESIGN.md)；多 session 怎么协作见 [PLAYBOOK.md](PLAYBOOK.md)。许可：MIT。
 
+## 相关工具
+
+四个出自同一套工作流的小工具，每个都能单独用。
+
+- [wombat-gate](https://github.com/liyifreddy/wombat-gate)（本仓）：让共用一个工作树的 agent 排队提交 Git，每次提交只含点名的路径。
+- [dingo-pack](https://github.com/liyifreddy/dingo-pack)：在内存上限下给单机上的重活准入，并标出卡在内核里的进程。
+- [boobook-watch](https://github.com/liyifreddy/boobook-watch)：让租来的机器上无人看守的 GPU 任务链接着跑，停了会告诉你。
+- [shepherd-dispatch](https://github.com/liyifreddy/shepherd-dispatch)：由一个总务 agent 在 tmux 里带多个命令行编程 agent，有收件箱，重启后能续起。
+
 ## 已暂存删除、改名与文件数核对（0.8）
 
 改名要把旧、新路径都点名，已经 `git mv` / `git rm` 暂存也能提交。HEAD 里有、索引和磁盘都没有的路径按删除处理；磁盘还在的按原有规则暂存磁盘内容。
