@@ -5,7 +5,7 @@
        alt="wombat-gate banner illustration">
 </p>
 
-**Immer nur einer durch den Bau.** Eine Commit-Warteschlange für KI-Agenten, die sich ein
+**Immer nur einer durch den Bau.** Eine Commit-Queue für KI-Agenten, die sich ein
 Git-Repository teilen: Sie warten, bis sie dran sind, und jeder committet nur seine eigenen Dateien.
 
 🌐 [English](https://github.com/liyifreddy/wombat-gate/blob/main/README.md) · **Deutsch** · [中文](https://github.com/liyifreddy/wombat-gate/blob/main/README.zh-CN.md)
@@ -42,7 +42,7 @@ Lässt man ein paar Claude-Code-Sessions (oder beliebige Agenten) im selben Chec
   bekommt `index.lock: File exists`. In unserem Selbsttest kamen bei 8 Schreibern × 15 Commits
   nur 1–10 von 120 durch.
 - 🐢 **Jeder Commit prüft den ganzen Baum.** Bei unserem Repo mit 22k Dateien auf einem
-  per WSL eingebundenen Windows-Laufwerk dauerte ein Commit 30–70 s, und bei voller Warteschlange
+  per WSL eingebundenen Windows-Laufwerk dauerte ein Commit 30–70 s, und bei voller Queue
   wartete man 6 Minuten. Wird der Speicher knapp, scheitert diese Flut an Plattenzugriffen zuerst
   und reißt das Laufwerk mit.
 - 💣 **Befehle für den ganzen Baum.** Agenten greifen zu `git stash`, `git reset --hard`,
@@ -58,7 +58,7 @@ Lässt man ein paar Claude-Code-Sessions (oder beliebige Agenten) im selben Chec
 
 - ✅ **Deine Pfade, sonst nichts.** `wombat-gate commit -m MSG -- PATH...` committet genau
   diese Pfade. Was andere gestaged haben, bleibt unberührt.
-- ✅ **Eine Warteschlange statt Fehlern.** Alle warten auf ein Lock und kommen der Reihe nach dran.
+- ✅ **Eine Queue statt Fehlern.** Alle warten auf ein Lock und kommen der Reihe nach dran.
   Selbsttest: 120 von 120 Commits landen; Median der Wartezeit 0,14 s auf einer unbelasteten Maschine.
 - ✅ **Kein Scan des ganzen Baums.** Nur deine Pfade werden angefasst. Beim Repo mit 22k Dateien
   sank die Dauer beim ersten echten Commit von 30–70 s auf 3 s.
@@ -91,7 +91,7 @@ Verzeichnissen empfinden wir genauso.)
 
 (Die Beschriftung im Bild ist englisch.)
 
-1. **In der Schlange warten** – die Agenten stellen sich draußen an.
+1. **In der Queue warten** – die Agenten stellen sich draußen an.
 2. **Das Lock nehmen** – einer geht hinein. Das Lock liegt unter `~/.local/state`, außerhalb des
    Repos, auf einer lokalen Platte (wombat-gate warnt, falls nicht).
 3. **Nur die eigenen Pfade committen** – er stellt seine eigene Kiste ab und sonst nichts.
@@ -147,7 +147,7 @@ Setze `WOMBAT_SESSION=agent-7` (oder `--session` / `--as`), damit `who` anzeigen
 | Agenten parallel an **getrennten** Teilen eines Checkouts | `claim` am Anfang, `release` am Ende | Der zweite Agent, der einen überlappenden Pfad beansprucht (gleicher Pfad oder ein Eltern-/Kindverzeichnis), erfährt sofort, wer ihn hält, und bekommt Exit-Code 7 – bevor jemand eine Zeile schreibt. `commit` vermerkt Pfade außerhalb deiner Claims. |
 | Agenten parallel am **selben** Code | `isolate`, dann `integrate --done` | Jeder Agent bekommt einen eigenen Worktree und Branch neben dem Repo. Die Übergabe rebased auf das aktuelle Ziel, führt deine Checks aus, macht einen Fast-Forward und entfernt dann den Worktree und den gemergten Branch. Ein Konflikt bleibt im Worktree dieses Agenten stehen und listet die Dateien auf. |
 
-**Im Vergleich zu „ein Worktree pro Agent“** (was OpenCode, Codex und ähnliche Tools bieten): Deren Worktrees halten die Agenten während der Arbeit auseinander, und die Kollision zeigt sich erst beim Merge. wombat-gate ergänzt drei Dinge:
+**Im Vergleich zu „ein Worktree pro Agent“** (was OpenCode, Codex und ähnliche Werkzeuge bieten): Deren Worktrees halten die Agenten während der Arbeit auseinander, und die Kollision zeigt sich erst beim Merge. wombat-gate ergänzt drei Dinge:
 
 1. **Überlappung wird am Anfang gemeldet.** `claim` (und `isolate -- <paths>`) prüft die Reservierungen jeder aktiven Session über alle Worktrees des Repositorys, sodass zwei Agenten, die auf dasselbe Verzeichnis zusteuern, es vor dem Start erfahren, nicht erst beim Mergen.
 2. **Die Übergabe wird geprüft.** `integrate` rebased auf das Ziel, wie es *jetzt* ist, führt die geforderten Checks aus und macht nur dann einen Fast-Forward, wenn sich das Ziel seitdem nicht bewegt hat; hat es sich bewegt, wird erneut rebased und geprüft (`--attempts`, Standard 3). Die Queue wird nur kurz am Anfang und beim Fast-Forward gehalten, sodass andere Agenten während langer Checks weiter committen können.
