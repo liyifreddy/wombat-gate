@@ -33,17 +33,17 @@ In Claude Code installierst du das Plugin (CLI + Guard-Hook + Regeln für den Ag
 
 ## 😩 Das Problem
 
-Setzt man ein paar Claude-Code-Sessions (oder beliebige Agenten) in einen Checkout, passiert schnell Folgendes:
+Lässt man ein paar Claude-Code-Sessions (oder beliebige Agenten) im selben Checkout arbeiten, passiert schnell Folgendes:
 
 - 🧺 **Commits nehmen fremde Dateien mit.** `git add -A`, `git commit -a` oder ein nacktes
-  `git commit` greift alles auf, was ein Nachbar gestaged hat. Das ist uns an zwei Tagen
+  `git commit` greift alles auf, was ein Nachbar gestaged hat. Das ist uns innerhalb von zwei Tagen
   zweimal passiert.
 - 🥊 **Lock-Kämpfe.** Jeder Schreibzugriff auf den Index braucht `.git/index.lock`; der zweite Agent
   bekommt `index.lock: File exists`. In unserem Selbsttest kamen bei 8 Schreibern × 15 Commits
   nur 1–10 von 120 durch.
 - 🐢 **Jeder Commit prüft den ganzen Baum.** Bei unserem Repo mit 22k Dateien auf einem
-  per WSL eingebundenen Windows-Laufwerk dauerte ein Commit 30–70 s, und eine volle Warteschlange
-  wartete 6 Minuten. Wird der Speicher knapp, scheitert diese Flut an Plattenzugriffen zuerst
+  per WSL eingebundenen Windows-Laufwerk dauerte ein Commit 30–70 s, und bei voller Warteschlange
+  wartete man 6 Minuten. Wird der Speicher knapp, scheitert diese Flut an Plattenzugriffen zuerst
   und reißt das Laufwerk mit.
 - 💣 **Befehle für den ganzen Baum.** Agenten greifen zu `git stash`, `git reset --hard`,
   `git checkout -- .` und werfen gegenseitig ihre Arbeit weg.
@@ -60,8 +60,8 @@ Setzt man ein paar Claude-Code-Sessions (oder beliebige Agenten) in einen Checko
   diese Pfade. Was andere gestaged haben, bleibt unberührt.
 - ✅ **Eine Warteschlange statt Fehlern.** Alle warten auf ein Lock und kommen der Reihe nach dran.
   Selbsttest: 120 von 120 Commits landen; Median der Wartezeit 0,14 s auf einer unbelasteten Maschine.
-- ✅ **Kein Scan des ganzen Baums.** Nur deine Pfade werden angefasst. Das Repo mit 22k Dateien
-  sank beim ersten echten Commit von 30–70 s auf 3 s.
+- ✅ **Kein Scan des ganzen Baums.** Nur deine Pfade werden angefasst. Beim Repo mit 22k Dateien
+  sank die Dauer beim ersten echten Commit von 30–70 s auf 3 s.
 - ✅ **Ein Guard-Hook**, der Git-Befehle für den ganzen Baum in Claude Code stoppt (an 197 Befehlen getestet).
 - ✅ **Fremde Locks bleiben unangetastet.** Hält ein anderer Git-Prozess eines, wartet wombat-gate und versucht es erneut.
 - ✅ **Räumt hinter sich auf.** Wird ein wombat-gate beendet, während es `index.lock` hält, erkennt der nächste
@@ -147,7 +147,7 @@ Setze `WOMBAT_SESSION=agent-7` (oder `--session` / `--as`), damit `who` anzeigen
 | Agenten parallel an **getrennten** Teilen eines Checkouts | `claim` am Anfang, `release` am Ende | Der zweite Agent, der einen überlappenden Pfad beansprucht (gleicher Pfad oder ein Eltern-/Kindverzeichnis), erfährt sofort, wer ihn hält, und bekommt Exit-Code 7 – bevor jemand eine Zeile schreibt. `commit` vermerkt Pfade außerhalb deiner Claims. |
 | Agenten parallel am **selben** Code | `isolate`, dann `integrate --done` | Jeder Agent bekommt einen eigenen Worktree und Branch neben dem Repo. Die Übergabe rebased auf das aktuelle Ziel, führt deine Checks aus, macht einen Fast-Forward und entfernt dann den Worktree und den gemergten Branch. Ein Konflikt bleibt im Worktree dieses Agenten stehen und listet die Dateien auf. |
 
-**Im Vergleich zu „ein Worktree pro Agent"** (was OpenCode, Codex und ähnliche Tools bieten): Deren Worktrees halten die Agenten während der Arbeit auseinander, und die Kollision zeigt sich erst beim Merge. wombat-gate ergänzt drei Dinge:
+**Im Vergleich zu „ein Worktree pro Agent“** (was OpenCode, Codex und ähnliche Tools bieten): Deren Worktrees halten die Agenten während der Arbeit auseinander, und die Kollision zeigt sich erst beim Merge. wombat-gate ergänzt drei Dinge:
 
 1. **Überlappung wird am Anfang gemeldet.** `claim` (und `isolate -- <paths>`) prüft die Reservierungen jeder aktiven Session über alle Worktrees des Repositorys, sodass zwei Agenten, die auf dasselbe Verzeichnis zusteuern, es vor dem Start erfahren, nicht erst beim Mergen.
 2. **Die Übergabe wird geprüft.** `integrate` rebased auf das Ziel, wie es *jetzt* ist, führt die geforderten Checks aus und macht nur dann einen Fast-Forward, wenn sich das Ziel seitdem nicht bewegt hat; hat es sich bewegt, wird erneut rebased und geprüft (`--attempts`, Standard 3). Die Queue wird nur kurz am Anfang und beim Fast-Forward gehalten, sodass andere Agenten während langer Checks weiter committen können.
@@ -234,11 +234,11 @@ wombat-gate commit -n --expect-files 2 -m 'rename notes' -- '旧目录/笔记.md
 wombat-gate commit    --expect-files 2 -m 'rename notes' -- '旧目录/笔记.md' 'notes.md'
 ```
 
-Die Vorschau zeigt eine Zeile pro geändertem **Pfad**, wobei beide Enden eines Renames in getrennten Zeilen stehen. Dateinamen sind JSON-quotiertes UTF-8, sodass eingebettete Zeilenumbrüche keine zusätzlichen Zeilen erzeugen können. Die Zusammenfassung `删 N / 改名 N / 改 N` bedeutet: gelöschte Pfade ohne Rename-Quellen / Rename-Paare / sonstige geänderte Pfade (einschließlich Neuanlagen). Ein Rename sind zwei Zeilen, aber ein Paar. `--expect-files N` prüft die Anzahl unter dem Queue-Lock erneut und lehnt Abweichungen ab (Exit 2); verwende bei einem Verschieben die Zahl der ausdrücklich benannten geänderten Dateien. Verzeichnisse werden rekursiv aufgelöst, nimm also die aufgelöste Dateianzahl statt der Zahl der Verzeichnisargumente. Ohne das Flag bleibt die ursprüngliche rekursive Commit-API verfügbar. Das Staging anderer Agenten liegt außerhalb der gewählten Pfade.
+Die Vorschau zeigt eine Zeile pro geändertem **Pfad**, wobei beide Enden eines Renames in getrennten Zeilen stehen. Dateinamen sind JSON-quotiertes UTF-8, sodass eingebettete Zeilenumbrüche keine zusätzlichen Zeilen erzeugen können. Die Zusammenfassung `删 N / 改名 N / 改 N` bedeutet: gelöschte Pfade ohne Rename-Quellen / Rename-Paare / sonstige geänderte Pfade (einschließlich Neuanlagen). Ein Rename sind zwei Zeilen, aber ein Paar. `--expect-files N` prüft die Anzahl unter dem Queue-Lock erneut und lehnt Abweichungen ab (Exit-Code 2); verwende bei einem Verschieben die Zahl der ausdrücklich benannten geänderten Dateien. Verzeichnisse werden rekursiv aufgelöst, nimm also die aufgelöste Dateianzahl statt der Zahl der Verzeichnisargumente. Ohne das Flag bleibt die ursprüngliche rekursive Commit-API verfügbar. Das Staging anderer Agenten liegt außerhalb der gewählten Pfade.
 
 ## Einen Worktree-Branch integrieren
 
-Rebase vom **Ziel**-Worktree aus den committeten Quell-Branch auf den aktuellen Ziel-HEAD, führe die genannten Checks im Quell-Worktree aus und mache dann einen Fast-Forward:
+Vom **Ziel**-Worktree aus wird der committete Quell-Branch auf den aktuellen Ziel-HEAD rebased, die genannten Checks laufen im Quell-Worktree, danach folgt ein Fast-Forward:
 
 ```sh
 wombat-gate integrate -n --rebase topic --check 'python3 tests/run_all.py'
@@ -255,17 +255,17 @@ Konflikte bleiben im Quell-Worktree stehen, der Rebase-Zustand bleibt erhalten; 
 | Plattform | Claude Code | Codex | OpenCode |
 |---|---|---|---|
 | Linux | ✅ nativer Ubuntu-24.04-Host (2026-12, Python 3.12, git 2.43): `isolate` → Commit → `integrate --check --done`, zwei gleichzeitige Commits eingereiht; CLI-Suite in der CI grün (Ubuntu, Python 3.8 / 3.13); die CLI hängt nicht vom Agenten ab | 🟡 ebenso | 🟡 ebenso |
-| WSL2 | ✅ seit 2026-10 täglich im Einsatz (Commits, Guard-Hook aus dem Plugin) | ✅ 2026-11: eine Codex-Sitzung hat mit `commit -n` / `commit` committet | ✅ 2026-10 und 2026-11: OpenCode-Sitzungen haben mit `wombat-gate commit` committet |
+| WSL2 | ✅ seit 2026-10 täglich im Einsatz (Commits, Guard-Hook aus dem Plugin) | ✅ 2026-11: eine Codex-Session hat mit `commit -n` eine Vorschau erzeugt und mit `commit` committet | ✅ 2026-10 und 2026-11: OpenCode-Sessions haben mit `wombat-gate commit` committet |
 | macOS | 🟡 CLI-Suite in der CI grün (macOS, Python 3.13); kein echter Mac | 🟡 ebenso | 🟡 ebenso |
 | Natives Windows | ❌ benötigt fcntl/flock und POSIX-Signale; nutze WSL2 | ❌ | ❌ |
 
-✅ getestet (Nachweis) · 🟡 abgeleitet (Begründung) · ❌ nicht unterstützt · ❔ nicht getestet. „CI“ bedeutet ein GitHub-Runner, kein echtes Gerät dieser Art.
+✅ getestet (Nachweis) · 🟡 abgeleitet (Begründung) · ❌ nicht unterstützt · ❔ nicht getestet. „CI“ bedeutet einen von GitHub gehosteten Runner, kein echtes Gerät dieser Art.
 
 Alle Zeilen benötigen Git mit Worktree-Unterstützung und `merge/rebase --no-autostash` (lokal mit Git 2.43.0 geprüft). Ein Windows-Git-Prozess nimmt nicht am WSL-Lock teil: mische keine Windows-Git-Schreiber mit der WSL-Queue.
 
 ## Claude Code, Codex und OpenCode Go
 
-Die CLI funktioniert unabhängig von Modell und Anbieter. Diese Beispiele liefern Anweisungen plus ausdrückliche Agent-Markierungen. Nur das bestehende Claude-Code-Plugin installiert seinen Guard-Hook; die Anweisungen für Codex/OpenCode sind kein Hook, der die Shell erzwingt.
+Die CLI funktioniert unabhängig von Modell und Anbieter. Diese Beispiele liefern Anweisungen plus ausdrückliche Agent-Markierungen. Nur das bestehende Claude-Code-Plugin installiert seinen Guard-Hook; die Anweisungen für Codex/OpenCode werden nicht per Hook in der Shell durchgesetzt.
 
 **Claude Code:** Installiere das oben beschriebene Plugin; füge diese Einstellung in die `.claude/settings.json` des Projekts ein (mit bestehenden Einstellungen zusammenführen) und schreibe die Commit-Regel in `CLAUDE.md`:
 
@@ -277,7 +277,7 @@ Die CLI funktioniert unabhängig von Modell und Anbieter. Diese Beispiele liefer
 At start, claim your assigned paths with `wombat-gate claim --as <session> -- <paths>` and stop if it reports an overlap; release them when done. Commit only assigned files through wombat-gate. Preview a move with --expect-files N, name both old and new paths, and use the same count for the real commit. Stop if the file list differs. Integrate only a reviewed branch with the task's required --check commands. Ask before pushing or publishing when the task requires approval.
 ```
 
-**Codex:** Lege dieselbe Regel in die `AGENTS.md` des Repositorys ([offizielle Anleitung zu Anweisungen](https://learn.chatgpt.com/docs/agent-configuration/agents-md)). Starte es so:
+**Codex:** Lege dieselbe Regel in die `AGENTS.md` des Repositorys ([offizielle Anleitung zu Anweisungen](https://learn.chatgpt.com/docs/agent-configuration/agents-md)). Starte Codex so:
 
 ```sh
 WOMBAT_NO_ESCAPES=1 WOMBAT_SESSION=codex-task codex
