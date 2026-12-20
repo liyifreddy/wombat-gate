@@ -93,6 +93,7 @@ wombat-gate who                                   # 现在谁在洞里
 ```sh
 wombat-gate commit -m "parser: 处理空输入" -- src/parser tests/test_parser.py
 wombat-gate commit -n -m "..." -- src/parser   # 只看会提交什么，不真提交
+wombat-gate commit -n -m "..." --paths-from 清单.txt   # 路径从文件读，一行一个（- 读标准输入）
 wombat-gate status -- src/parser               # 只看自己路径的状态
 wombat-gate run -- git push                    # push、fetch、tag、log 等（白名单）
 wombat-gate who                                # 现在谁在洞里
@@ -146,6 +147,7 @@ python3 selftest_wombat_gate.py --mutants     # 把 44 个修过的 bug 放回�
 bash hooks/selftest_guard.sh                  # 197 条命令，逐条核守卫该拦还是该放
 python3 selftest_release.py                   # 0.8 回归：删除、改名、integrate（25 条）
 python3 selftest_isolate.py                   # 0.9：占路径、隔离区、integrate 不整段占锁、路径检查（39 条）
+python3 selftest_paths_from.py                # commit --paths-from：长清单、原样认名字、不存在的路径（12 条）
 ```
 
 每次快速提交的结果，都会和在仓库副本上直接跑 `git commit` 的结果对比。
@@ -181,7 +183,19 @@ wombat-gate commit -n --expect-files 2 -m '笔记改名' -- '旧目录/笔记.md
 wombat-gate commit    --expect-files 2 -m '笔记改名' -- '旧目录/笔记.md' 'notes.md'
 ```
 
-预演每个发生变化的**路径**占一行，改名旧、新各一行。文件名用 UTF-8 JSON 引号表示，文件名里的换行不会多占一行。摘要「删 N / 改名 N / 改 N」分别是：不含改名源的删除路径数、改名对数、其他变化路径数（含新增）。一次改名占两行、一对。`--expect-files N` 会在队列锁内再次核数，不一致就退出 2；搬家时 N 写逐个点名的变化文件数。目录参数会展开，N 要写展开后的文件数，不是目录参数数。不加这个参数保留原有递归提交用法。选中路径以外，别人的暂存内容保持原样。
+预演每个发生变化的**路径**占一行，改名旧、新各一行。文件名用 UTF-8 JSON 引号表示，文件名里的换行不会多占一行。摘要「删 N / 改名 N / 改 N」分别是：不含改名源的删除路径数、改名对数、其他变化路径数（含新增）。一次改名占两行、一对。它上面一行「新增 (added) N / 修改 (modified) N / 删除 (deleted) N; total=N」按单个路径数，改名算一条新增加一条删除。`--expect-files N` 会在队列锁内再次核数，不一致就退出 2；搬家时 N 写逐个点名的变化文件数。目录参数会展开，N 要写展开后的文件数，不是目录参数数。不加这个参数保留原有递归提交用法。选中路径以外，别人的暂存内容保持原样。
+
+### 路径从文件读
+
+要提交的路径有几千条、命令行装不下时，写进一个文件，一行一个；`-` 读标准输入：
+
+```sh
+wombat-gate commit -n -m '整理笔记' --paths-from 清单.txt                        # 先看新增 / 修改 / 删除各几条
+wombat-gate commit    -m '整理笔记' --paths-from 清单.txt --expect-files 3527    # 同一份清单，核对条数
+wombat-gate commit    -m '整理笔记' --paths-from 清单.txt -- README.md           # 再加命令行上的路径
+```
+
+每行是相对当前目录的路径，空格、引号、反斜杠、中文都照原样认，不做反转义（所以用 git 列清单时加 `-c core.quotePath=false`，或把 `-z` 的输出换成一行一个）。空行和 `#` 开头的行跳过，文件名真以 `#` 开头就写 `./#名字`。带 BOM、Windows 换行的文件也能读。只要有一条既不在磁盘上、也不在 `HEAD` 里（也就不是删除），整份清单拒绝，退出码 2，并逐条列出。其他路径规则照旧；200 个文件的上限只看清单里的目录。不能和 `--allow-broad` 一起用。
 
 ## worktree 分支合回主线
 

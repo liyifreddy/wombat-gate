@@ -11,6 +11,7 @@ operation to a local log.
 
 Subcommands:
   wombat-gate commit -m MSG [-m MSG ...] [-F FILE] -- PATH...   stage + commit only PATH...
+  wombat-gate commit -m MSG --paths-from FILE [-- PATH...]       the same, with a list of paths in FILE
   wombat-gate status [-uno|-unormal|-uall] -- PATH...            status of PATH... (no index lock)
   wombat-gate run -- GIT_ARGS...                                 an allow-listed git command
   wombat-gate who                                                who holds / last held the lock
@@ -65,6 +66,7 @@ LOCKFILE_IN_MSG = re.compile(r"'([^']+\.lock)'")
 
 # Characters that make a pathspec match more than the literal path.
 GLOB_CHARS = set("*?")
+ARG_BYTES = 256 * 1024     # path arguments per git command; longer lists are split over several (see git_over)
 MAX_DIR_FILES = 200       # a named directory with more changed files than this needs --confirm-large
 
 # `wombat-gate run` allow-list. Value: (needs the queue lock, safe to retry on a lock collision).
@@ -151,6 +153,65 @@ def git(argv, cwd=None, env_extra=None, capture=True, input=None):
     return subprocess.run(["git"] + argv, cwd=cwd, env=env, text=True, errors="surrogateescape", input=input,
                           stdout=subprocess.PIPE if capture else None,
                           stderr=subprocess.PIPE if capture else None)
+
+
+def path_batches(paths, env_extra=None):
+    """Split paths so that no git command line outgrows the system's limit. Only literal
+    paths can be split: an excluding pathspec has to see the whole list."""
+    if (env_extra or {}).get("GIT_LITERAL_PATHSPECS") != "1":
+        return [paths]
+    batches, size = [[]], 0
+    for p in paths:
+        n = len(os.fsencode(p)) + 9     # the string, its NUL and its argv pointer
+        if batches[-1] and size + n > ARG_BYTES:
+            batches.append([])
+            size = 0
+        batches[-1].append(p)
+        size += n
+    return batches
+
+
+def git_over(argv, paths, stats=None, step=None, cwd=None, env_extra=None):
+    """git ARGV + PATHS (ARGV ends with "--"), in as many commands as the list needs; stops
+    at the first failure, joins the outputs. A path inside a directory that is also listed
+    can show up twice in the joined output: callers drop duplicates."""
+    out = []
+    for batch in path_batches(paths, env_extra):
+        if stats is not None:
+            r = git_retry(argv + batch, stats, env_extra=env_extra, step=step)
+        else:
+            r = git(argv + batch, cwd=cwd, env_extra=env_extra)
+        if r.returncode != 0:
+            return r
+        out.append(r.stdout or "")
+    r.stdout = "".join(out)
+    return r
+
+
+def paths_text(paths, limit=10):
+    """The paths for a message: all of a short list, the start of a long one."""
+    if len(paths) <= limit:
+        return " ".join(paths)
+    return "%s ... (%d paths)" % (" ".join(paths[:limit]), len(paths))
+
+
+def parents(rel):
+    """'a/b/c' -> 'a/b', 'a'"""
+    while "/" in rel:
+        rel = rel.rsplit("/", 1)[0]
+        yield rel
+
+
+def real_location(p, cache):
+    """Absolute path with the parent directory resolved, not the last component: git
+    records a symlink itself, not its target. `cache` holds parents already resolved."""
+    ap = os.path.abspath(p)
+    d, name = os.path.split(ap)
+    if name in ("", ".", ".."):
+        return os.path.realpath(ap)
+    if d not in cache:
+        cache[d] = os.path.realpath(d)
+    return os.path.join(cache[d], name)
 
 
 def repo_info(cwd=None):
@@ -255,6 +316,52 @@ def unsafe_hint():
     return escape_hint("--unsafe")
 
 
+class PathListError(Exception):
+    pass
+
+
+def read_path_list(name):
+    """Paths from a file (or stdin for '-'): one per line, taken literally -- spaces, quotes,
+    backslashes and non-ASCII names included, no unquoting. Blank lines and lines that
+    start with '#' are skipped (write './#name' for such a file)."""
+    try:
+        if name == "-":
+            data = sys.stdin.buffer.read()
+        else:
+            with open(name, "rb") as f:
+                data = f.read()
+    except OSError as e:
+        raise PathListError("cannot read the path list: %s" % e)
+    if data.startswith(b"\xef\xbb\xbf"):     # a BOM written by a Windows editor
+        data = data[3:]
+    if b"\0" in data:
+        raise PathListError("the path list contains NUL bytes; write one path per line (UTF-8)")
+    out = []
+    for line in data.split(b"\n"):
+        if line.endswith(b"\r"):
+            line = line[:-1]
+        if line.strip() and not line.startswith(b"#"):
+            out.append(os.fsdecode(line))
+    if not out:
+        raise PathListError("the path list %s names no paths" % name)
+    return out
+
+
+def missing_paths(paths, top, lit):
+    """(paths that are neither on disk nor in HEAD, deleted paths that are single files in HEAD)."""
+    cache = {}
+    top_real = os.path.realpath(top)
+    absent = [(p, os.path.relpath(real_location(p, cache), top_real).replace(os.sep, "/"))
+              for p in paths if not os.path.lexists(p)]
+    head = head_sha(top) if absent else None
+    known = {}
+    if head:
+        known = split_ls(check_step(git_over(["ls-tree", "-z", "--full-tree", head, "--"],
+                                             [rel for _, rel in absent], cwd=top, env_extra=lit), "ls-tree").stdout)
+    return ([p for p, rel in absent if rel not in known],
+            {p for p, rel in absent if rel in known and known[rel].split()[1] != "tree"})
+
+
 def check_paths(paths, top, allow_broad):
     """Paths must be literal files/directories strictly inside the repository.
 
@@ -273,6 +380,7 @@ def check_paths(paths, top, allow_broad):
             sys.exit(EXIT_USAGE)
         return {}
     top_real = os.path.realpath(top)
+    cache = {}
     for p in paths:
         why = None
         if not p.strip():
@@ -282,11 +390,7 @@ def check_paths(paths, top, allow_broad):
         elif GLOB_CHARS & set(p):
             why = "glob characters are not allowed"
         else:
-            # resolve the parent only: git records a symlink itself, not its target
-            ap = os.path.abspath(p)
-            rp = os.path.join(os.path.realpath(os.path.dirname(ap)), os.path.basename(ap))
-            if os.path.basename(ap) in ("", ".", ".."):
-                rp = os.path.realpath(ap)
+            rp = real_location(p, cache)
             if rp == top_real:
                 why = "this is the whole repository"
             elif not rp.startswith(top_real + os.sep):
@@ -346,10 +450,10 @@ def status_paths(porcelain_z):
     return out
 
 
-def check_large_dirs(args, top, lit):
+def check_large_dirs(args, top, lit, deleted_files=()):
     """A named directory with more changed files than the threshold is refused unless
     --expect-files (a reviewed count) or, for a human, --confirm-large is given.
-    Returns an exit code or None."""
+    `deleted_files`: named paths known to be single deleted files. Returns an exit code or None."""
     if args.allow_broad:
         return None
     if args.confirm_large and escape_refused(
@@ -360,16 +464,22 @@ def check_large_dirs(args, top, lit):
         return None
     # only a regular file or a symlink is certainly one entry; a directory, or a path
     # that no longer exists (a deleted directory), may stand for many
-    if all(os.path.islink(p) or os.path.isfile(p) for p in args.paths):
+    wide = [p for p in args.paths if p not in deleted_files and not (os.path.islink(p) or os.path.isfile(p))]
+    if not wide:
         return None
     limit = max_dir_files()
-    r = git(["status", "--porcelain", "-z", "--untracked-files=all", "--"] + args.paths,
-            env_extra=dict(lit, GIT_OPTIONAL_LOCKS="0"))   # cwd: the paths are relative to it
+    # cwd: the paths are relative to it
+    r = git_over(["status", "--porcelain", "-z", "--untracked-files=all", "--"], args.paths,
+                 env_extra=dict(lit, GIT_OPTIONAL_LOCKS="0"))
     if r.returncode != 0:
         return None   # the real command will report the git error
-    files = status_paths(r.stdout or "")
+    files = list(dict.fromkeys(status_paths(r.stdout or "")))
     if len(files) <= limit:
         return None
+    if args.paths_from:     # a long list of files is what the list is for; only its directories count
+        dirs = set(repo_rel_paths(wide, top))
+        if sum(f in dirs or any(d in dirs for d in parents(f)) for f in files) <= limit:
+            return None
     how = ("pass --expect-files %d" % len(files) if is_agent() else
            "pass --confirm-large, or --expect-files %d" % len(files))
     eprint("wombat-gate: refusing: the named paths hold %d changed files (limit %d; a rename counts both ends). "
@@ -584,23 +694,23 @@ def stage_named(paths, env, cwd=None, stats=None, argv=None):
     """Skip only deletions already absent from disk and index but known to HEAD."""
     top, _ = repo_info(cwd)
     rels = [os.path.relpath(os.path.abspath(os.path.join(cwd or os.getcwd(), p)), top).replace(os.sep, "/") for p in paths]
-    indexed = check_step(git(["ls-files", "-z", "--"] + rels, cwd=top, env_extra=env), "ls-files").stdout
+    indexed = check_step(git_over(["ls-files", "-z", "--"], rels, cwd=top, env_extra=env), "ls-files").stdout
     head = head_sha(cwd)
-    known = (check_step(git(["ls-tree", "-z", "--name-only", head, "--"] + rels,
-                           cwd=top, env_extra=env), "ls-tree").stdout if head else "")
+    known = (check_step(git_over(["ls-tree", "-z", "--name-only", head, "--"], rels,
+                                 cwd=top, env_extra=env), "ls-tree").stdout if head else "")
     ix, hs = set(indexed.split("\0")), set(known.split("\0"))
+    ix.update([d for x in ix for d in parents(x)])
     selected = []
     for p, rel in zip(paths, rels):
-        tracked = any(x == rel or x.startswith(rel.rstrip("/") + "/") for x in ix if x)
-        if not os.path.lexists(os.path.join(cwd or os.getcwd(), p)) and not tracked and rel in hs:
+        if rel not in ix and rel in hs and not os.path.lexists(os.path.join(cwd or os.getcwd(), p)):
             continue
         selected.append(p)
     if not selected:
         return subprocess.CompletedProcess([], 0, "", "")
-    command = (argv or ["add", "-A"]) + ["--"] + selected
+    command = (argv or ["add", "-A"]) + ["--"]
     if stats is not None:
-        return git_retry(command, stats, env_extra=env, step="add")
-    return git(command, cwd=cwd, env_extra=env)
+        return git_over(command, selected, stats=stats, env_extra=env, step="add")
+    return git_over(command, selected, cwd=cwd, env_extra=env)
 
 
 def seed_deleted_for_classic(paths, lit):
@@ -613,9 +723,9 @@ def seed_deleted_for_classic(paths, lit):
         return
     top, _ = repo_info()
     rels = repo_rel_paths(paths, top)
-    ix = check_step(git(["ls-files", "-z", "--full-name", "--"] + rels, cwd=top, env_extra=lit), "ls-files")
+    ix = check_step(git_over(["ls-files", "-z", "--full-name", "--"], rels, cwd=top, env_extra=lit), "ls-files")
     existing = set(ix.stdout.split("\0"))
-    tree = check_step(git(["ls-tree", "-r", "-z", "--full-tree", "HEAD", "--"] + rels, cwd=top, env_extra=lit), "ls-tree")
+    tree = check_step(git_over(["ls-tree", "-r", "-z", "--full-tree", "HEAD", "--"], rels, cwd=top, env_extra=lit), "ls-tree")
     entries = []
     for row in tree.stdout.split("\0"):
         if not row:
@@ -629,6 +739,26 @@ def seed_deleted_for_classic(paths, lit):
                        input="".join(entries)), "seed-deletions")
 
 
+def preview_renames(args, top, env, names, tmp):
+    """`git diff --find-renames` over the named paths. Rename detection must see all of them
+    at once, so a list too long for one command is compared through an index that holds
+    HEAD plus the changes to `names`."""
+    argv = ["diff", "--cached", "--find-renames", "--name-status", "-z", "--"]
+    if len(path_batches(args.paths, env)) == 1:
+        return check_step(git(argv + args.paths, env_extra=env), "preview-renames").stdout
+    if not names or not head_sha(top):
+        return ""
+    staged = split_ls(check_step(git_over(["ls-files", "-s", "-z", "--full-name", "--"], names,
+                                          cwd=top, env_extra=env), "preview-renames").stdout)
+    env = dict(env, GIT_INDEX_FILE=os.path.join(tmp, "renames"))
+    check_step(git(["read-tree", "HEAD"], cwd=top, env_extra=env), "preview-renames")
+    lines = ["0 %s\t%s\0" % ("0" * 40, n) for n in names if n not in staged]   # deletions first (file -> directory)
+    lines += ["%s\t%s\0" % (meta, n) for n, meta in staged.items()]
+    check_step(git(["update-index", "-z", "--index-info"], cwd=top, env_extra=env, input="".join(lines)),
+               "preview-renames")
+    return check_step(git(argv, cwd=top, env_extra=env), "preview-renames").stdout
+
+
 def commit_preview(args, top, lit):
     """Stage in a copy; one output row per changed path, including both rename ends."""
     with tempfile.TemporaryDirectory(prefix="wombat-preview-") as tmp:
@@ -638,12 +768,11 @@ def commit_preview(args, top, lit):
             shutil.copy2(gp["index"], idx)
         env = dict(lit, GIT_INDEX_FILE=idx, GIT_OPTIONAL_LOCKS="0")
         check_step(stage_named(args.paths, env), "preview-add")
-        r = check_step(git(["diff", "--cached", "--no-renames", "--name-status", "-z", "--"] + args.paths,
-                          env_extra=env), "preview-diff")
+        r = check_step(git_over(["diff", "--cached", "--no-renames", "--name-status", "-z", "--"], args.paths,
+                                env_extra=env), "preview-diff")
         fields = r.stdout.rstrip("\0").split("\0") if r.stdout else []
-        rows = list(zip(fields[::2], fields[1::2]))
-        ren = check_step(git(["diff", "--cached", "--find-renames", "--name-status", "-z", "--"] + args.paths,
-                            env_extra=env), "preview-renames").stdout.split("\0")
+        rows = list(dict.fromkeys(zip(fields[::2], fields[1::2])))
+        ren = preview_renames(args, top, env, [p for _, p in rows], tmp).split("\0")
         pairs, i = [], 0
         while i < len(ren) and ren[i]:
             if ren[i].startswith("R"):
@@ -655,6 +784,9 @@ def commit_preview(args, top, lit):
         for status, path in rows:
             print("%s\t%s" % ("R" if path in paired else status, json.dumps(path, ensure_ascii=False)))
         deleted = sum(s == "D" and p not in paired for s, p in rows)
+        added, gone = sum(s == "A" for s, _ in rows), sum(s == "D" for s, _ in rows)
+        print("wombat-gate: 新增 (added) %d / 修改 (modified) %d / 删除 (deleted) %d; total=%d" %
+              (added, len(rows) - added - gone, gone, len(rows)))
         print("wombat-gate: 删 %d / 改名 %d / 改 %d; files=%d; named=%d" %
               (deleted, len(pairs), len(rows) - deleted - 2 * len(pairs), len(rows), len(args.paths)))
         if args.expect_files is not None and len(rows) != args.expect_files:
@@ -666,8 +798,38 @@ def commit_preview(args, top, lit):
 def cmd_commit(args):
     t0 = time.monotonic()
     top, common = repo_info()
+    if args.paths_from:
+        why = None
+        if args.allow_broad:
+            why = "--paths-from takes literal paths and cannot be combined with --allow-broad"
+        elif args.paths_from == "-" and args.file == "-":
+            why = "--paths-from - and -F - both want stdin; put one of them in a file"
+        elif args.dashdash and not args.paths:
+            why = "no paths after `--` (an unset or empty shell variable?); leave out `--` to use only the list"
+        if why:
+            eprint("wombat-gate: " + why)
+            return EXIT_USAGE
+        try:
+            args.paths = list(dict.fromkeys(args.paths + read_path_list(args.paths_from)))
+        except PathListError as e:
+            eprint("wombat-gate: %s" % e)
+            return EXIT_USAGE
     lit = check_paths(args.paths, top, args.allow_broad)
-    rc = check_large_dirs(args, top, lit)
+    deleted_files = ()
+    if args.paths_from:
+        try:
+            missing, deleted_files = missing_paths(args.paths, top, lit)
+        except (GitStepFailed, HeadUnreadable) as e:
+            eprint("wombat-gate: cannot check the path list:", getattr(getattr(e, "r", None), "stderr", str(e)))
+            return EXIT_GIT_ERROR
+        if missing:
+            eprint("wombat-gate: refusing the whole list: %d of %d paths are neither on disk nor in HEAD "
+                   "(so not a deletion either). Paths are relative to the current directory and taken "
+                   "literally, without unquoting:" % (len(missing), len(args.paths)))
+            for p in missing:
+                eprint("  " + json.dumps(p, ensure_ascii=False).encode("utf-8", "backslashreplace").decode("utf-8"))
+            return EXIT_USAGE
+    rc = check_large_dirs(args, top, lit, deleted_files)
     if rc is not None:
         return rc
     if not args.message and not args.file:
@@ -728,7 +890,7 @@ def cmd_commit(args):
             # commit (seen twice on 10-05 while the 9p mount was failing)
             eprint("wombat-gate: cannot read HEAD (%s). The repository may sit on a failing mount; "
                    "nothing was assumed about other processes. Check `wombat-gate status -- %s` "
-                   "once the disk is readable." % (e, " ".join(args.paths)))
+                   "once the disk is readable." % (e, paths_text(args.paths)))
             rec["result"] = "head_unreadable"
             return finish_locked(rec, lk, t0, EXIT_GIT_ERROR)
     finally:
@@ -738,7 +900,7 @@ def cmd_commit(args):
 def classic_commit(args, lit, msg, rec, lk, t0):
     """0.5 path: `git add -A -- PATH` + `git commit -- PATH` on the shared index."""
     # 0) remember the index entries under the paths, to put them back on failure
-    snap = git_retry(["ls-files", "-s", "-z", "--full-name", "--"] + args.paths, rec, env_extra=lit, step="snapshot")
+    snap = git_over(["ls-files", "-s", "-z", "--full-name", "--"], args.paths, stats=rec, env_extra=lit, step="snapshot")
     if snap.returncode != 0:
         eprint(snap.stderr.rstrip())
         rec["result"] = "snapshot_failed"
@@ -753,15 +915,15 @@ def classic_commit(args, lit, msg, rec, lk, t0):
         return finish_locked(rec, lk, t0, fail_rc(r))
     # 2) anything to commit under those paths? (index vs HEAD, path-limited)
     # --no-renames: we only need the list; rename detection cost 7 of 8 s on a slow mount
-    r = git_retry(["diff", "--cached", "--no-renames", "--name-status", "--"] + args.paths, rec, env_extra=lit, step="diff")
+    r = git_over(["diff", "--cached", "--no-renames", "--name-status", "--"], args.paths, stats=rec, env_extra=lit, step="diff")
     if r.returncode != 0:
         eprint(r.stderr.rstrip())
         rec["result"] = "diff_failed"
         timed(rec, "restore", restore_index, snap, head0, args.paths, lit)
         return finish_locked(rec, lk, t0, fail_rc(r))
-    changed = [l for l in r.stdout.splitlines() if l.strip()]
+    changed = list(dict.fromkeys(l for l in r.stdout.splitlines() if l.strip()))
     if not changed:
-        eprint("wombat-gate: nothing to commit under", " ".join(args.paths))
+        eprint("wombat-gate: nothing to commit under", paths_text(args.paths))
         rec["result"] = "nothing"
         return finish_locked(rec, lk, t0, EXIT_NOTHING)
     rec["n_files"] = len(changed)
@@ -774,7 +936,14 @@ def classic_commit(args, lit, msg, rec, lk, t0):
     # A lock collision makes git fail before it writes anything, so a plain retry
     # is safe. (0.2 treated "HEAD moved" as "our commit landed"; HEAD usually
     # moves because the *other* process committed, so that was wrong.)
-    argv = ["commit", "-F", "-"] + (["--no-verify"] if args.no_verify else []) + ["--"] + args.paths
+    argv = ["commit", "-F", "-"] + (["--no-verify"] if args.no_verify else [])
+    if len(path_batches(args.paths, lit)) == 1:
+        argv += ["--"] + args.paths
+    else:   # one commit cannot be split; git reads the list from a file (git >= 2.25)
+        spec = tempfile.NamedTemporaryFile(prefix="wombat-paths-")   # removed when this function returns
+        spec.write(b"\0".join(os.fsencode(p) for p in args.paths))
+        spec.flush()
+        argv += ["--pathspec-from-file=" + spec.name, "--pathspec-file-nul"]
     try:
         seed_deleted_for_classic(args.paths, lit)
     except GitStepFailed as e:
@@ -788,14 +957,14 @@ def classic_commit(args, lit, msg, rec, lk, t0):
         # staging. Only the *working tree* tells these apart: if nothing under
         # our paths differs from HEAD (tracked or untracked), our changes are in
         # HEAD; otherwise stage and commit once more from scratch.
-        st = timed(rec, "swept_check", git,
-                   ["status", "--porcelain", "--no-renames", "--untracked-files=all", "--"] + args.paths,
+        st = timed(rec, "swept_check", git_over,
+                   ["status", "--porcelain", "--no-renames", "--untracked-files=all", "--"], args.paths,
                    env_extra=dict(lit, GIT_OPTIONAL_LOCKS="0"))
         if st.returncode == 0 and not st.stdout.strip():
             head_now = head_after(head0) or "?"
             eprint("wombat-gate: your changes under %s were already committed by another "
                    "process (HEAD is now %s, not made by wombat-gate); nothing left to commit"
-                   % (" ".join(args.paths), head_now[:12]))
+                   % (paths_text(args.paths), head_now[:12]))
             rec.update(result="swept_by_foreign", foreign_head=head_now[:12])
             return finish_locked(rec, lk, t0, EXIT_NOTHING)
         rec["redo"] = 1
@@ -945,26 +1114,33 @@ def case_mismatch(top, rels, head):
     """On a case-insensitive checkout, a path spelled with the wrong case would be
     grafted as a second, case-duplicate entry. True if some rel is not spelled
     exactly as on disk (or, if gone from disk, as in HEAD)."""
+    listed, gone = {}, []     # directory -> its names: a long list shares most directories
     for rel in rels:
         d = top
         on_disk = True
         for comp in rel.split("/"):
-            try:
-                names = os.listdir(d)
-            except OSError:
+            if d not in listed:
+                try:
+                    names = os.listdir(d)
+                    listed[d] = (set(names), {n.lower() for n in names})
+                except OSError:
+                    listed[d] = None
+            if listed[d] is None:
                 on_disk = False
                 break
+            names, lower = listed[d]
             if comp not in names:
-                if any(n.lower() == comp.lower() for n in names):
+                if comp.lower() in lower:
                     return True
                 on_disk = False
                 break
             d = os.path.join(d, comp)
-        if not on_disk and head:
-            r = git(["ls-tree", "--name-only", "-z", "--full-tree", head, "--", rel], cwd=top,
-                    env_extra={"GIT_LITERAL_PATHSPECS": "1"})
-            if r.returncode != 0:
-                return True
+        if not on_disk:
+            gone.append(rel)
+    if gone and head:
+        r = git_over(["ls-tree", "--name-only", "-z", "--full-tree", head, "--"], gone, cwd=top,
+                     env_extra={"GIT_LITERAL_PATHSPECS": "1"})
+        return r.returncode != 0
     return False
 
 
@@ -1000,14 +1176,9 @@ def repo_rel_paths(paths, top):
     """check_paths()-style resolution to repository-relative '/' paths, without
     duplicates or paths inside another given path."""
     top_real = os.path.realpath(top)
-    rels = set()
-    for p in paths:
-        ap = os.path.abspath(p)
-        rp = os.path.join(os.path.realpath(os.path.dirname(ap)), os.path.basename(ap))
-        if os.path.basename(ap) in ("", ".", ".."):
-            rp = os.path.realpath(ap)
-        rels.add(os.path.relpath(rp, top_real).replace(os.sep, "/"))
-    return sorted(r for r in rels if not any(r.startswith(o + "/") for o in rels))
+    cache = {}
+    rels = {os.path.relpath(real_location(p, cache), top_real).replace(os.sep, "/") for p in paths}
+    return sorted(r for r in rels if not any(d in rels for d in parents(r)))
 
 
 def run_hook(hook, argv, top, index=None):
@@ -1282,7 +1453,7 @@ def _fast_commit(args, top, lit, msg, rec, lk, t0, gp, cfg):
     idx = os.path.join(tmpd, "index.%d" % os.getpid())
     msgf = os.path.join(tmpd, "msg.%d" % os.getpid())
     envt = dict(lit, GIT_INDEX_FILE=idx)
-    paths_txt = " ".join(args.paths)
+    paths_txt = paths_text(args.paths)
     il = IndexLock(gp["index"], ticket=lk.path + ".gitlock", session=lk.session)
     try:
         if not il.take(rec):
@@ -1309,7 +1480,7 @@ def _fast_commit(args, top, lit, msg, rec, lk, t0, gp, cfg):
             rec["classic_reason"] = "write-tree on the index copy failed: %s" % (
                 (part.stderr or "").strip().splitlines() or ["?"])[-1]
             return FALLBACK
-        now = check_step(timed(rec, "graft", git, ["ls-tree", "-z", "--full-tree", part.stdout.strip(), "--"] + rels,
+        now = check_step(timed(rec, "graft", git_over, ["ls-tree", "-z", "--full-tree", part.stdout.strip(), "--"], rels,
                                cwd=top, env_extra=lit), "graft")
         now = split_ls(now.stdout)
         missing = [r for r in rels if r not in now]
@@ -1317,9 +1488,10 @@ def _fast_commit(args, top, lit, msg, rec, lk, t0, gp, cfg):
         if missing:
             # like `git commit -- PATH`: a path that is neither in the working tree nor
             # in HEAD is an error, not something to skip silently
-            known = check_step(git(["ls-tree", "-z", "--full-tree", "--name-only", "HEAD", "--"] + missing,
-                                   cwd=top, env_extra=lit), "graft") if head_sha(top) else None
-            gone = [r for r in missing if r not in set(((known and known.stdout) or "").split("\0"))]
+            known = check_step(git_over(["ls-tree", "-z", "--full-tree", "--name-only", "HEAD", "--"], missing,
+                                        cwd=top, env_extra=lit), "graft") if head_sha(top) else None
+            known = set(((known and known.stdout) or "").split("\0"))
+            gone = [r for r in missing if r not in known]
         else:
             gone = []
         changes = {}
@@ -1446,9 +1618,9 @@ def restore_index(snap, head0, paths, lit):
     HEAD would stage a revert of whatever the other process just committed."""
     if head_after(head0) != head0:
         eprint("wombat-gate: warning: HEAD moved during the operation (a non-wombat-gate commit?); "
-               "left the index for %s as is -- check `wombat-gate status`" % " ".join(paths))
+               "left the index for %s as is -- check `wombat-gate status`" % paths_text(paths))
         return
-    now = git(["ls-files", "-z", "--full-name", "--"] + paths, env_extra=lit)
+    now = git_over(["ls-files", "-z", "--full-name", "--"], paths, env_extra=lit)
     before = {}
     for rec in (snap or "").split("\0"):
         if rec:
@@ -1464,7 +1636,7 @@ def restore_index(snap, head0, paths, lit):
         return
     r = git_retry(["update-index", "-z", "--index-info"], {}, input="\0".join(lines) + "\0")
     if r.returncode != 0:
-        eprint("wombat-gate: warning: could not restore the index for %s: %s" % (" ".join(paths), r.stderr.strip()))
+        eprint("wombat-gate: warning: could not restore the index for %s: %s" % (paths_text(paths), r.stderr.strip()))
 
 
 def integration_state(top):
@@ -2293,13 +2465,18 @@ def claim_hint(common, top, sess, paths):
         if not live:
             return
         mine = sorted(r["path"] for r in live if r.get("session") == sess)
+        notes = []
         for p in repo_rel_paths(paths, top):
             others = [r for r in live if r.get("session") != sess and paths_overlap(p, r.get("path", ""))]
             if others:
-                eprint("wombat-gate: note: %s overlaps %s" % (p, "; ".join(
+                notes.append("wombat-gate: note: %s overlaps %s" % (p, "; ".join(
                     "%s claimed by %s" % (r.get("path"), r.get("session")) for r in others)))
             elif mine and not any(p == m or p.startswith(m + "/") for m in mine):
-                eprint("wombat-gate: note: %s is not in your claims (%s holds: %s)" % (p, sess, ", ".join(mine)))
+                notes.append("wombat-gate: note: %s is not in your claims (%s holds: %s)" % (p, sess, ", ".join(mine)))
+        for n in notes[:20]:
+            eprint(n)
+        if len(notes) > 20:
+            eprint("wombat-gate: note: ... and %d more paths like these" % (len(notes) - 20))
     except (OSError, ValueError):
         pass
 
@@ -2521,6 +2698,9 @@ def main(argv=None):
                    help="allow a named directory holding more changed files than WOMBAT_MAX_DIR_FILES (default %d)" % MAX_DIR_FILES)
     c.add_argument("--allow-broad", action="store_true",
                    help="allow '.', the repo root, globs and ':' pathspec magic")
+    c.add_argument("--paths-from", metavar="FILE",
+                   help="also commit the paths listed in FILE ('-' = stdin), one literal path per line; "
+                        "blank lines and lines starting with '#' are skipped")
     c.add_argument("paths", nargs="*")
     c.set_defaults(func=cmd_commit)
 

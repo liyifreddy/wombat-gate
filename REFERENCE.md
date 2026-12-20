@@ -82,6 +82,15 @@ judged by where the link lives, not where it points. Note: your git hooks inheri
 `GIT_LITERAL_PATHSPECS=1`; a hook that globs (`git diff --cached -- '*.py'`) will
 match nothing during a wombat-gate commit.
 
+`commit --paths-from FILE` (`-` = stdin) adds paths from a file to those on the command line:
+one literal path per line, relative to the current directory, no unquoting. Blank lines and lines
+starting with `#` are skipped (write `./#name`); a UTF-8 BOM and CRLF line ends are accepted; NUL
+bytes are refused. With it, every path must exist on disk or in `HEAD`; otherwise nothing is
+committed, the offending paths are listed and the exit code is 2. The `WOMBAT_MAX_DIR_FILES` limit
+then counts only files under listed directories. It cannot be combined with `--allow-broad`, and
+only one of `--paths-from` and `-F` can read stdin. Path lists over 256 KiB are split over several
+git commands; on the classic path `git commit` then needs `--pathspec-from-file` (git ≥ 2.25).
+
 ## `wombat-gate run`
 
 An allow-list: `push`, `fetch`, `tag`, `branch`, `notes`, and read-only `log`,

@@ -125,6 +125,7 @@ Die Schritt-für-Schritt-Fassung steht in der [Referenz](REFERENCE.md).
 ```sh
 wombat-gate commit -m "parser: handle empty input" -- src/parser tests/test_parser.py
 wombat-gate commit -n -m "..." -- src/parser   # dry run
+wombat-gate commit -n -m "..." --paths-from list.txt   # paths from a file, one per line ('-' = stdin)
 wombat-gate status -- src/parser               # status of your paths only
 wombat-gate run -- git push                    # push, fetch, tag, log, ... (an allow-list)
 wombat-gate who                                # who is in the burrow
@@ -195,6 +196,7 @@ python3 selftest_wombat_gate.py --mutants     # 44 past bugs put back; each must
 bash hooks/selftest_guard.sh                  # 197 commands the guard must block or let through
 python3 selftest_release.py                   # 0.8 regressions: deletions, renames, integrate (25)
 python3 selftest_isolate.py                   # 0.9: claims, isolated worktrees, integrate without holding the queue, path guards (39)
+python3 selftest_paths_from.py                # commit --paths-from: long lists, literal names, missing paths (12)
 ```
 
 Jeder schnelle Commit wird mit dem verglichen, was ein normales `git commit` auf einer Kopie des Repos tut.
@@ -234,7 +236,19 @@ wombat-gate commit -n --expect-files 2 -m 'rename notes' -- '旧目录/笔记.md
 wombat-gate commit    --expect-files 2 -m 'rename notes' -- '旧目录/笔记.md' 'notes.md'
 ```
 
-Die Vorschau zeigt eine Zeile pro geändertem **Pfad**, wobei beide Enden eines Renames in getrennten Zeilen stehen. Dateinamen sind JSON-quotiertes UTF-8, sodass eingebettete Zeilenumbrüche keine zusätzlichen Zeilen erzeugen können. Die Zusammenfassung `删 N / 改名 N / 改 N` bedeutet: gelöschte Pfade ohne Rename-Quellen / Rename-Paare / sonstige geänderte Pfade (einschließlich Neuanlagen). Ein Rename sind zwei Zeilen, aber ein Paar. `--expect-files N` prüft die Anzahl unter dem Queue-Lock erneut und lehnt Abweichungen ab (Exit-Code 2); verwende bei einem Verschieben die Zahl der ausdrücklich benannten geänderten Dateien. Verzeichnisse werden rekursiv aufgelöst, nimm also die aufgelöste Dateianzahl statt der Zahl der Verzeichnisargumente. Ohne das Flag bleibt die ursprüngliche rekursive Commit-API verfügbar. Das Staging anderer Agenten liegt außerhalb der gewählten Pfade.
+Die Vorschau zeigt eine Zeile pro geändertem **Pfad**, wobei beide Enden eines Renames in getrennten Zeilen stehen. Dateinamen sind JSON-quotiertes UTF-8, sodass eingebettete Zeilenumbrüche keine zusätzlichen Zeilen erzeugen können. Die Zusammenfassung `删 N / 改名 N / 改 N` bedeutet: gelöschte Pfade ohne Rename-Quellen / Rename-Paare / sonstige geänderte Pfade (einschließlich Neuanlagen). Ein Rename sind zwei Zeilen, aber ein Paar. Die Zeile darüber, `新增 (added) N / 修改 (modified) N / 删除 (deleted) N; total=N`, zählt einzelne Pfade (neu / geändert / gelöscht): Ein Rename ist ein neuer und ein gelöschter Pfad. `--expect-files N` prüft die Anzahl unter dem Queue-Lock erneut und lehnt Abweichungen ab (Exit-Code 2); verwende bei einem Verschieben die Zahl der ausdrücklich benannten geänderten Dateien. Verzeichnisse werden rekursiv aufgelöst, nimm also die aufgelöste Dateianzahl statt der Zahl der Verzeichnisargumente. Ohne das Flag bleibt die ursprüngliche rekursive Commit-API verfügbar. Das Staging anderer Agenten liegt außerhalb der gewählten Pfade.
+
+### Pfade aus einer Datei
+
+Für eine Liste, die für eine Befehlszeile zu lang ist (Tausende Pfade), schreib einen Pfad pro Zeile in eine Datei; `-` liest stdin:
+
+```sh
+wombat-gate commit -n -m 'clean up notes' --paths-from list.txt                        # how many added / modified / deleted?
+wombat-gate commit    -m 'clean up notes' --paths-from list.txt --expect-files 3527    # the same list, count checked
+wombat-gate commit    -m 'clean up notes' --paths-from list.txt -- README.md           # plus paths on the command line
+```
+
+Die Zeilen sind literale Pfade relativ zum aktuellen Verzeichnis: Leerzeichen, Anführungszeichen, Backslashes und Nicht-ASCII-Namen gelten genau so, wie sie dastehen, ohne Unquoting (erzeuge Listen also mit `git -c core.quotePath=false` oder wandle `-z`-Ausgabe in Zeilen um). Leere Zeilen und Zeilen, die mit `#` beginnen, werden übersprungen; für eine solche Datei schreib `./#name`. Ein UTF-8-BOM und Windows-Zeilenenden werden akzeptiert. Liegt ein Pfad weder auf der Platte noch in `HEAD` (ist also auch keine Löschung), wird die ganze Liste mit Exit-Code 2 abgelehnt und jeder solche Pfad ausgegeben. Die üblichen Pfadregeln gelten; die Grenze von 200 Dateien betrachtet nur Verzeichnisse in der Liste. `--allow-broad` lässt sich damit nicht kombinieren.
 
 ## Einen Worktree-Branch integrieren
 

@@ -20,6 +20,7 @@ burrow at a time) and commits only the paths you name.
 - Commit: `wombat-gate commit -m "<message>" -- <your files or directories>`
   - name only your own paths; a directory covers everything under it;
   - long message: write it to a file and use `wombat-gate commit -F <file> -- <paths>`;
+  - hundreds of paths or more: one per line in a file and `wombat-gate commit --paths-from <file> -m ...` (look first with `-n`; it prints how many are added / modified / deleted);
   - add `--session <your name>` so others can see who is in the queue.
 - Look before you commit: `wombat-gate commit -n -m x -- <paths>` (dry run; leaves the shared index and HEAD untouched).
 - Status: `wombat-gate status -- <your paths>` (add `-uno` to skip untracked files).

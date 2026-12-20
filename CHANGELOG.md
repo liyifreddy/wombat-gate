@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `commit --paths-from FILE` (`-` = stdin) reads the paths to commit from a file, one literal path per line; blank lines and lines starting with `#` are skipped. It can be combined with paths on the command line. If a path is neither on disk nor in `HEAD`, the whole list is refused (exit 2) and every such path is printed.
+- Lists of any length work: long path lists are split over several git commands, and the classic path hands them to `git commit` with `--pathspec-from-file` (git 2.25 or newer, only for lists over 256 KiB). Renames are still paired across the whole list.
+- The preview also prints `新增 (added) N / 修改 (modified) N / 删除 (deleted) N; total=N`, above the existing summary line.
+- Faster with many paths: no more path-by-path comparisons of the whole list, and on case-insensitive checkouts one git call for all deleted paths instead of one each. Messages shorten long path lists, and `commit` prints at most 20 claim notes.
+- New `selftest_paths_from.py` (12 tests).
+
 ## 0.9.1 — 2026-11-18
 
 - `commit` refuses a named directory that holds more changed files than `WOMBAT_MAX_DIR_FILES` (default 200; an unset path variable once handed a whole output tree to `git add --all` on a 9p mount). The error lists the first files; `--confirm-large` or `--expect-files N` lets it through. Applies to `--dry-run` too.

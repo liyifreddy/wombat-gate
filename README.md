@@ -120,6 +120,7 @@ The step-by-step version is in the [reference](REFERENCE.md).
 ```sh
 wombat-gate commit -m "parser: handle empty input" -- src/parser tests/test_parser.py
 wombat-gate commit -n -m "..." -- src/parser   # dry run
+wombat-gate commit -n -m "..." --paths-from list.txt   # paths from a file, one per line ('-' = stdin)
 wombat-gate status -- src/parser               # status of your paths only
 wombat-gate run -- git push                    # push, fetch, tag, log, ... (an allow-list)
 wombat-gate who                                # who is in the burrow
@@ -187,6 +188,7 @@ python3 selftest_wombat_gate.py --mutants     # 44 past bugs put back; each must
 bash hooks/selftest_guard.sh                  # 197 commands the guard must block or let through
 python3 selftest_release.py                   # 0.8 regressions: deletions, renames, integrate (25)
 python3 selftest_isolate.py                   # 0.9: claims, isolated worktrees, integrate without holding the queue, path guards (39)
+python3 selftest_paths_from.py                # commit --paths-from: long lists, literal names, missing paths (12)
 ```
 
 Every fast commit is compared with what plain `git commit` does on a copy of the repo.
@@ -226,7 +228,19 @@ wombat-gate commit -n --expect-files 2 -m 'rename notes' -- '旧目录/笔记.md
 wombat-gate commit    --expect-files 2 -m 'rename notes' -- '旧目录/笔记.md' 'notes.md'
 ```
 
-The preview shows one row per changed **path**, with both ends of a rename on separate rows. Filenames are JSON-quoted UTF-8, so embedded newlines cannot create extra rows. The summary `删 N / 改名 N / 改 N` means deleted paths excluding rename sources / rename pairs / other changed paths (including additions). A rename is two rows but one pair. `--expect-files N` checks the count again under the queue lock and refuses mismatches (exit 2); use the number of explicitly named changed files for a move. Directories expand recursively, so use the expanded file count rather than the number of directory arguments. Without the flag, the original recursive commit API remains available. Other agents' staging stays outside the selected paths.
+The preview shows one row per changed **path**, with both ends of a rename on separate rows. Filenames are JSON-quoted UTF-8, so embedded newlines cannot create extra rows. The summary `删 N / 改名 N / 改 N` means deleted paths excluding rename sources / rename pairs / other changed paths (including additions). A rename is two rows but one pair. The line above it, `新增 (added) N / 修改 (modified) N / 删除 (deleted) N; total=N`, counts plain paths: a rename is one added and one deleted. `--expect-files N` checks the count again under the queue lock and refuses mismatches (exit 2); use the number of explicitly named changed files for a move. Directories expand recursively, so use the expanded file count rather than the number of directory arguments. Without the flag, the original recursive commit API remains available. Other agents' staging stays outside the selected paths.
+
+### Paths from a file
+
+For a list too long for a command line (thousands of paths), put one path per line in a file; `-` reads stdin:
+
+```sh
+wombat-gate commit -n -m 'clean up notes' --paths-from list.txt                        # how many added / modified / deleted?
+wombat-gate commit    -m 'clean up notes' --paths-from list.txt --expect-files 3527    # the same list, count checked
+wombat-gate commit    -m 'clean up notes' --paths-from list.txt -- README.md           # plus paths on the command line
+```
+
+Lines are literal paths relative to the current directory: spaces, quotes, backslashes and non-ASCII names are taken as they are, with no unquoting (so write lists with `git -c core.quotePath=false` or `-z` converted to lines). Blank lines and lines starting with `#` are skipped; write `./#name` for such a file. A UTF-8 BOM and Windows line ends are accepted. If any path is neither on disk nor in `HEAD` (so not a deletion either), the whole list is refused with exit 2 and every such path is printed. The usual path rules apply; the 200-file limit looks only at directories in the list. `--allow-broad` cannot be combined with it.
 
 ## Integrate a worktree branch
 
