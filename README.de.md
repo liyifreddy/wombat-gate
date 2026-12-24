@@ -203,6 +203,7 @@ Jeder schnelle Commit wird mit dem verglichen, was ein normales `git commit` auf
 
 ## 📍 Status
 
+- 0.9.2 – `commit --paths-from DATEI` liest die Pfade aus einer Datei (`-` = stdin); Listen beliebiger Länge funktionieren, und die Vorschau zählt hinzugefügte / geänderte / gelöschte Pfade.
 - 0.9.1 – lehnt leere Pfade und große benannte Verzeichnisse ab und sagt, zu welchem Repository ein Pfad außerhalb gehört.
 - 0.9.0 – `claim` / `release` / `claims`, `isolate`-Worktrees mit `integrate --done`, und `integrate` hält die Queue beim Rebase und bei den Checks nicht mehr.
 - 0.8.0 – Unterstützung für gestagte Löschungen/Renames, geprüfte Dateianzahlen sowie geprüfte Worktree-Integration und Release-Checks. Siehe [CHANGELOG](CHANGELOG.md).

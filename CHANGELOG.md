@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.2 — 2026-12-24
 
 - `commit --paths-from FILE` (`-` = stdin) reads the paths to commit from a file, one literal path per line; blank lines and lines starting with `#` are skipped. It can be combined with paths on the command line. If a path is neither on disk nor in `HEAD`, the whole list is refused (exit 2) and every such path is printed.
 - Lists of any length work: long path lists are split over several git commands, and the classic path hands them to `git commit` with `--pathspec-from-file` (git 2.25 or newer, only for lists over 256 KiB). Renames are still paired across the whole list.

@@ -195,6 +195,7 @@ Every fast commit is compared with what plain `git commit` does on a copy of the
 
 ## 📍 Status
 
+- 0.9.2 — `commit --paths-from FILE` reads the paths from a file (`-` = stdin); lists of any length work, and the preview counts added / modified / deleted paths.
 - 0.9.1 — refuses empty paths and large named directories, and says which repository an outside path belongs to.
 - 0.9.0 — `claim` / `release` / `claims`, `isolate` worktrees with `integrate --done`, and `integrate` no longer holds the queue during rebase and checks.
 - 0.8.0 — staged deletion/rename support, reviewed file counts, checked worktree integration and release checks. See [CHANGELOG](CHANGELOG.md).

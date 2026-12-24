@@ -154,6 +154,7 @@ python3 selftest_paths_from.py                # commit --paths-from：长清单�
 
 ## 📍 版本
 
+- 0.9.2：`commit --paths-from 文件` 从文件读要提交的路径（`-` 读标准输入），多长的清单都行；预演会数出新增 / 修改 / 删除各几条。
 - 0.9.1：空路径、点名的大目录一律拒绝，外仓路径的报错说明它属于哪个仓。
 - 0.9.0：`claim` / `release` / `claims` 占路径，`isolate` 隔离区配 `integrate --done`，`integrate` 在 rebase 和检查期间不再占着队列锁。
 - 0.8.0：已暂存删除 / 改名、文件数核对、带检查的 worktree 合回和发布校验。详见 [CHANGELOG](CHANGELOG.md)。
